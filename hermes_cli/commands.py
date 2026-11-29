@@ -150,17 +150,13 @@ COMMAND_REGISTRY: list[CommandDef] = [
     CommandDef("goal", "Set a standing goal Hermes works on across turns until achieved", "Session",
                args_hint="[text | -- <text> | draft <text> | show | add <criterion> | remove <N|all> | subgoals | gate add <cmd> | pause | resume | clear | status | wait <pid> | unwait]",
                argument_mode="mixed", busy_policy="dispatch", busy_handler="goal"),
-    CommandDef("heartbeat", "Set a recurring prompt that re-enters this session when idle", "Session",
-               aliases=("hb",), args_hint="[every <interval> <prompt> | status | pause | resume | clear]",
-               subcommands=("status", "pause", "resume", "clear"),
-               busy_policy="dispatch"),
     CommandDef("refine", "Review this conversation now and save lessons to memory/skills", "Session",
                args_hint="[focus instructions]"),
     CommandDef("review", "Spawn an independent subagent to review the work just discussed (PR, code, docs)", "Session",
                args_hint="[review instructions]"),
     CommandDef("loop", "Re-run a prompt on a recurring interval in this session", "Session",
-               aliases=("proactive",),
-               args_hint="[interval] <prompt> [--times N] [--until <condition>] | status | pause | resume | stop",
+               args_hint="[interval] <prompt> [--times N] [--forever] [--later] [--until <condition>]"
+                         " | status | pause | resume | stop",
                argument_mode="mixed", busy_policy="dispatch", busy_handler="loop"),
     CommandDef("plan", "Write a markdown implementation plan to .hermes/plans/ without executing anything", "Session",
                args_hint="[task]"),
@@ -415,6 +411,9 @@ RETIRED_COMMANDS: dict[str, str] = {
     "switch": "resume",
     "reload-mcp": "reload mcp",
     "reload-skills": "reload skills",
+    "heartbeat": "loop … --later --forever",
+    "hb": "loop … --later --forever",
+    "proactive": "loop",
 }
 
 
@@ -505,8 +504,8 @@ for _cmd in COMMAND_REGISTRY:
 HELP_SESSION_SUBGROUPS: dict[str, tuple[str, ...]] = {
     "Context": ("compress", "compact", "context", "ctx", "status"),
     "Background & Automation": (
-        "bg", "btw", "agents", "tasks", "queue", "q", "steer", "s", "goal", "subgoal", "heartbeat", "hb",
-        "refine", "loop", "proactive", "moa", "journey", "learning", "memory-graph")}
+        "bg", "btw", "agents", "tasks", "queue", "q", "steer", "s", "goal", "subgoal",
+        "refine", "loop", "moa", "journey", "learning", "memory-graph")}
 
 # All names + aliases the gateway dispatches. Config-gated commands are
 # included; their handler checks the gate at runtime.

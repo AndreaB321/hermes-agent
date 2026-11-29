@@ -963,7 +963,6 @@
     "composer.commandDescs./goal",
     "composer.commandDescs./handoff",
     "composer.commandDescs./hatch",
-    "composer.commandDescs./heartbeat",
     "composer.commandDescs./help",
     "composer.commandDescs./import",
     "composer.commandDescs./init",
