@@ -212,16 +212,20 @@ class GatewayInboundHooksMixin:
         from hermes_cli.profiles_run_elsewhere import run_elsewhere_refusal
         if refused := run_elsewhere_refusal(home):  # asked per command: this gateway may predate the marker
             return refused
-        proc = None
+        proc = spawn = None
         try:
             from tools.environments.local import build_subprocess_env
-            proc = await asyncio.create_subprocess_shell(
+            # The shell runs before the spawn returns (asyncio still connects its pipes), so a cancel
+            # there must not abort the spawn: asyncio would then SIGKILL the shell alone and leave
+            # what it already started running. Shielded, the cancel path below gets the process.
+            spawn = asyncio.ensure_future(asyncio.create_subprocess_shell(
                 exec_cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 env=build_subprocess_env(), cwd=cwd,
                 # Its own process group, so cleanup can reach what the shell started (POSIX;
                 # Windows ignores it and _stop_exec_tree walks the tree with taskkill /T).
                 start_new_session=True,  # detached-spawn: ok — awaited; the timeout/cancel path kills its group
-            )
+            ))
+            proc = await asyncio.shield(spawn)
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=_EXEC_QUICK_COMMAND_TIMEOUT)
             output = (stdout or stderr).decode().strip()
             if output:
@@ -230,6 +234,9 @@ class GatewayInboundHooksMixin:
             return output or t("gateway.quick_command.no_output")
         except (TimeoutError, asyncio.CancelledError) as stopped:
             # One cleanup for both: a cancelled await must not leave the command running either.
+            if proc is None and spawn is not None:
+                await asyncio.wait([spawn])
+                proc = None if spawn.cancelled() or spawn.exception() else spawn.result()
             if proc is not None:
                 await asyncio.shield(_stop_exec_tree(proc))
             if isinstance(stopped, asyncio.CancelledError):

@@ -4,6 +4,9 @@ Killing only the shell left ``sleep 120 & wait``'s sleep alive, and a cancelled 
 shutdown on the WebSocket path) skipped cleanup entirely.
 """
 import asyncio
+import contextlib
+import os
+import signal
 from pathlib import Path
 
 import psutil
@@ -51,3 +54,34 @@ async def test_cancelled_exec_command_kills_shell_and_child(tmp_path):
         await task
     await async_wait_until(lambda: not _alive(shell) and not _alive(child), timeout=10,
                            what='the shell and its child to stop')
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.asyncio
+async def test_exec_command_cancelled_while_its_spawn_returns_still_stops_the_tree(tmp_path, monkeypatch):
+    """The shell runs before ``create_subprocess_shell`` returns; a cancel in that window used to
+    leave ``proc`` unset, so nothing stopped the tree. Hold the real spawn's return to land there."""
+    real, release = asyncio.create_subprocess_shell, asyncio.Event()
+
+    async def held_spawn(*args, **kwargs):
+        proc = await real(*args, **kwargs)
+        await release.wait()
+        return proc
+
+    monkeypatch.setattr(asyncio, 'create_subprocess_shell', held_spawn)
+    task = asyncio.create_task(
+        GatewayInboundHooksMixin()._hm_run_exec_quick_command('probe', _TREE, cwd=str(tmp_path)))
+    child = await async_wait_until(lambda: _pid(tmp_path / 'child.pid'), timeout=10, what='the child pid')
+    shell = _pid(tmp_path / 'shell.pid')
+    assert shell is not None  # written before the child's
+    try:
+        task.cancel()
+        await asyncio.sleep(0)  # the cancel is delivered while the spawn is still held
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await async_wait_until(lambda: not _alive(shell) and not _alive(child), timeout=10,
+                               what='the shell and its child to stop')
+    finally:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(shell, signal.SIGKILL)  # windows-footgun: ok — posix-only test; a red run leaks nothing
